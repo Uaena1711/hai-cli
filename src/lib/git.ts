@@ -24,3 +24,8 @@ export async function shallowClone(url: string, dest: string): Promise<void> {
     throw err;
   }
 }
+
+export async function getHeadCommit(repoPath: string): Promise<string> {
+  const { stdout } = await execa("git", ["-C", repoPath, "rev-parse", "HEAD"]);
+  return stdout.trim();
+}

@@ -25,6 +25,7 @@ program
 program
   .command("update")
   .description("Refresh ./.claude content, warn on locally modified files")
+  .option("-f, --force", "overwrite all files without prompting")
   .action(updateCommand);
 
 await program.parseAsync(process.argv);
