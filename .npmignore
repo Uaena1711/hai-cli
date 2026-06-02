@@ -1,0 +1,10 @@
+src/
+tsconfig.json
+tsup.config.ts
+.github/
+.gitignore
+.editorconfig
+*.log
+.DS_Store
+plans/
+docs/

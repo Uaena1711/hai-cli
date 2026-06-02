@@ -1,0 +1,48 @@
+{
+  "name": "hai-cli",
+  "version": "0.0.1",
+  "description": "Distribute Claude Code skills + agents from a private GitHub repo into any project's .claude/ directory.",
+  "type": "module",
+  "bin": {
+    "hai": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": [
+    "claude",
+    "claude-code",
+    "skills",
+    "agents",
+    "cli"
+  ],
+  "author": "haipn72",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Uaena1711/hai-cli.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Uaena1711/hai-cli/issues"
+  },
+  "homepage": "https://github.com/Uaena1711/hai-cli#readme",
+  "devDependencies": {
+    "@types/fs-extra": "^11.0.4",
+    "@types/node": "^25.9.1",
+    "tsup": "^8.5.1",
+    "typescript": "^6.0.3"
+  },
+  "dependencies": {
+    "commander": "^15.0.0",
+    "execa": "^9.6.1",
+    "fs-extra": "^11.3.5"
+  }
+}
