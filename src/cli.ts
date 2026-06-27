@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { initCommand } from "./commands/init.js";
 import { updateCommand } from "./commands/update.js";
+import { loginCommand, logoutCommand } from "./commands/login.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(
@@ -28,4 +29,23 @@ program
   .option("-f, --force", "overwrite all files without prompting")
   .action(updateCommand);
 
-await program.parseAsync(process.argv);
+program
+  .command("login")
+  .description("Save a GitHub token (paste, hidden) so `hai init` works anywhere")
+  .action(loginCommand);
+
+program
+  .command("logout")
+  .description("Remove the saved GitHub token")
+  .action(logoutCommand);
+
+try {
+  await program.parseAsync(process.argv);
+} catch (err) {
+  // Last-resort handler: print a clean message, never a raw stack trace, and scrub
+  // any auth header that might ride along in a git error message.
+  const raw = err instanceof Error ? err.message : String(err);
+  const safe = raw.replace(/Authorization: Basic \S+/gi, "Authorization: Basic [REDACTED]");
+  console.error(safe);
+  process.exit(1);
+}

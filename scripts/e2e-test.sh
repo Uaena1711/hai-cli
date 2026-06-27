@@ -15,6 +15,12 @@ on_exit() {
 trap on_exit EXIT
 mktest() { local d; d=$(mktemp -d -t haie2e-XXXXXX); TMPDIRS+=("$d"); echo "$d"; }
 tamper() { node -e 'const fs=require("fs"); const p=".claude/.hai-manifest.json"; const m=JSON.parse(fs.readFileSync(p)); m.sourceCommit="0".repeat(40); fs.writeFileSync(p,JSON.stringify(m,null,2));'; }
+# Register a file in the manifest that does NOT exist upstream (simulates an
+# upstream deletion the next `hai update` should reconcile).
+seed_stray() { # $1=relpath under .claude  $2=content
+  mkdir -p "$(dirname ".claude/$1")"; printf '%s' "$2" > ".claude/$1"
+  REL="$1" CONTENT="$2" node -e 'const fs=require("fs"),c=require("crypto");const p=".claude/.hai-manifest.json";const m=JSON.parse(fs.readFileSync(p));m.files[process.env.REL]="sha256:"+c.createHash("sha256").update(process.env.CONTENT).digest("hex");fs.writeFileSync(p,JSON.stringify(m,null,2));'
+}
 
 command -v hai >/dev/null || { echo "hai not on PATH — run 'npm link' first"; exit 2; }
 
@@ -58,8 +64,8 @@ echo "[S7] SSH blocked (env sandbox)"
 D7=$(mktest); cd "$D7"
 SSH_OPTS="-F /dev/null -i /dev/null -o IdentitiesOnly=yes -o IdentityAgent=none -o StrictHostKeyChecking=no -o BatchMode=yes -o PasswordAuthentication=no -o PreferredAuthentications=publickey"
 out=$(HOME=/tmp/__no_such_home GIT_SSH_COMMAND="ssh $SSH_OPTS" hai init 2>&1; echo "EXIT:$?")
-if echo "$out" | grep -q "Cannot access private skills repo"; then
-  pass "friendly auth error"
+if echo "$out" | grep -q "hai login"; then
+  pass "friendly auth error (mentions hai login)"
   echo "$out" | grep -q "EXIT:1" && pass "exit 1" || fail "wrong exit"
 else
   echo "  ! macOS keychain bypassed env sandbox — verified manually in phase-03 instead"
@@ -72,6 +78,44 @@ hai init >/dev/null
 [ -f .claude/settings.json.bak ] && pass "user file preserved" || fail "user file wiped"
 [ -d .claude/skills ] && pass "skills added" || fail "skills missing"
 [ -d .claude/agents ] && pass "agents added" || fail "agents missing"
+
+echo "[S9] upstream-deleted clean file is removed"
+D9=$(mktest); cd "$D9"; hai init >/dev/null
+seed_stray "skills/devops/references/__ghost.md" "ghost"; tamper
+out=$(hai update --force 2>&1)
+[ ! -f "$D9/.claude/skills/devops/references/__ghost.md" ] && pass "stray removed" || fail "stray remained"
+echo "$out" | grep -q "removed 1" && pass "removed count reported" || fail "no removed count"
+
+echo "[S10] upstream-deleted + locally-edited: kept on 's', deleted on --force"
+D10=$(mktest); cd "$D10"; hai init >/dev/null
+seed_stray "skills/devops/references/__edited.md" "orig"
+echo "LOCAL_EDIT" >> "$D10/.claude/skills/devops/references/__edited.md"; tamper
+printf 's\n' | hai update >/dev/null 2>&1
+F="$D10/.claude/skills/devops/references/__edited.md"
+{ [ -f "$F" ] && grep -q "LOCAL_EDIT" "$F"; } && pass "kept on skip" || fail "lost on skip"
+tamper; hai update --force >/dev/null 2>&1
+[ ! -f "$F" ] && pass "deleted on --force" || fail "force kept it"
+
+echo "[S11] path-traversal manifest entry rejected, no out-of-tree delete"
+D11=$(mktest); cd "$D11"; hai init >/dev/null
+VICT="$D11/__VICTIM"; echo precious > "$VICT"
+node -e 'const fs=require("fs");const p=".claude/.hai-manifest.json";const m=JSON.parse(fs.readFileSync(p));m.files["skills/../../__VICTIM"]="sha256:dead";m.sourceCommit="0".repeat(40);fs.writeFileSync(p,JSON.stringify(m,null,2));'
+out=$(hai update --force 2>&1; echo "EXIT:$?")
+[ -f "$VICT" ] && pass "victim outside .claude untouched" || fail "ARBITRARY FILE DELETED"
+echo "$out" | grep -qi "unsafe path" && pass "unsafe-path error surfaced" || fail "no unsafe-path error"
+echo "$out" | grep -q "EXIT:1" && pass "exit 1" || fail "wrong exit"
+
+echo "[S12] bad env token: friendly error, token never leaked"
+D12=$(mktest); cd "$D12"
+out=$(HAI_GITHUB_TOKEN="ghp_LEAKCHECK_TOKEN_XYZ" hai init 2>&1; echo "EXIT:$?")
+echo "$out" | grep -q "LEAKCHECK_TOKEN_XYZ" && fail "TOKEN LEAKED in output" || pass "token not leaked"
+echo "$out" | grep -q "EXIT:1" && pass "exit 1 on failure" || fail "wrong exit"
+echo "$out" | grep -q "hai login" && pass "auth help shown" \
+  || echo "  ! no auth-help line (offline/network error path) — token-leak assertion still holds"
+
+echo "[S13] logout with nothing saved is a clean no-op"
+out=$(HOME=$(mktest) hai logout 2>&1)
+echo "$out" | grep -q "No saved token" && pass "logout no-op msg" || fail "no logout msg"
 
 echo ""
 # Match the CLI's mkdtemp prefix only (hai-XXXXXX), not our haie2e-* scratch dirs.

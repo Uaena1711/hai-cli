@@ -1,14 +1,13 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SKILLS_REPO, COPY_DIRS } from "../lib/constants.js";
+import { COPY_DIRS } from "../lib/constants.js";
 import { shallowClone, getHeadCommit } from "../lib/git.js";
+import { resolveGitAuth } from "../lib/auth.js";
 import { ensureClaudeDir, copyDir, countEntries } from "../lib/fs.js";
 import { buildManifest, writeManifest } from "../lib/manifest.js";
-import { AuthError } from "../lib/errors.js";
+import { AuthError, AUTH_HELP } from "../lib/errors.js";
 
-const SSH_HELP_URL =
-  "https://docs.github.com/en/authentication/connecting-to-github-with-ssh";
 const MANIFEST_FILE = ".hai-manifest.json";
 
 export async function initCommand(): Promise<void> {
@@ -19,7 +18,8 @@ export async function initCommand(): Promise<void> {
   try {
     console.log("Cloning skills...");
     const repoDir = join(tmp, "repo");
-    await shallowClone(SKILLS_REPO, repoDir);
+    const auth = await resolveGitAuth();
+    await shallowClone(auth.url, repoDir, auth.env);
     const sourceCommit = await getHeadCommit(repoDir);
 
     const counts: Record<string, number> = {};
@@ -39,9 +39,7 @@ export async function initCommand(): Promise<void> {
     );
   } catch (err) {
     if (err instanceof AuthError) {
-      console.error(
-        `Cannot access private skills repo. Add your SSH key to GitHub:\n  ${SSH_HELP_URL}`,
-      );
+      console.error(AUTH_HELP);
       process.exitCode = 1;
       return;
     }

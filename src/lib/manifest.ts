@@ -1,7 +1,7 @@
 import { createReadStream } from "node:fs";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { join } from "node:path";
+import { join, isAbsolute } from "node:path";
 import fs from "fs-extra";
 import { COPY_DIRS } from "./constants.js";
 
@@ -54,11 +54,28 @@ export async function buildManifest(
   return { version: MANIFEST_VERSION, installedAt: new Date().toISOString(), sourceCommit, files };
 }
 
+/**
+ * A manifest path is trusted to drive file deletion, so it must be a plain relative
+ * path strictly inside a COPY_DIR. `startsWith("skills/")` is NOT enough — it accepts
+ * `skills/../../etc/x`, which `path.join` collapses into an out-of-tree absolute path.
+ * Reject absolute paths, backslashes (Windows sep), and any `.`/`..`/empty segment.
+ */
+export function isSafeRelPath(rel: string): boolean {
+  if (typeof rel !== "string" || rel.length === 0) return false;
+  if (isAbsolute(rel) || rel.includes("\\") || rel.includes("\0")) return false;
+  const segs = rel.split("/");
+  if (segs.some((s) => s === "" || s === "." || s === "..")) return false;
+  return COPY_DIRS.some((d) => rel === d || rel.startsWith(`${d}/`));
+}
+
 export async function readManifest(path: string): Promise<Manifest> {
   const parsed = JSON.parse(await readFile(path, "utf8")) as Manifest;
+  if (!parsed.files || typeof parsed.files !== "object") {
+    throw new Error("Manifest has no files map");
+  }
   for (const rel of Object.keys(parsed.files)) {
-    if (!COPY_DIRS.some((d) => rel.startsWith(`${d}/`))) {
-      throw new Error(`Manifest contains out-of-scope path: ${rel}`);
+    if (!isSafeRelPath(rel)) {
+      throw new Error(`Manifest contains unsafe path: ${rel}`);
     }
   }
   return parsed;

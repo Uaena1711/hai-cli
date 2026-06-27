@@ -1,6 +1,6 @@
 import fs from "fs-extra";
 import { readdir, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 export async function ensureClaudeDir(cwd: string): Promise<string> {
   const cwdStat = await stat(cwd).catch(() => null);
@@ -21,4 +21,18 @@ export async function countEntries(dir: string): Promise<number> {
   if (!exists) return 0;
   const entries = await readdir(dir);
   return entries.filter((name) => !name.startsWith(".")).length;
+}
+
+/**
+ * After removing a file, delete any now-empty parent directories, walking up until
+ * a non-empty dir or `stopAt` (exclusive). Keeps the tree tidy after upstream deletes.
+ */
+export async function removeEmptyParents(filePath: string, stopAt: string): Promise<void> {
+  let dir = dirname(filePath);
+  while (dir !== stopAt && dir.startsWith(stopAt + "/")) {
+    const entries = await readdir(dir).catch(() => null);
+    if (!entries || entries.length > 0) break;
+    await fs.remove(dir);
+    dir = dirname(dir);
+  }
 }

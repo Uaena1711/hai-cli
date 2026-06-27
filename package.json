@@ -1,6 +1,6 @@
 {
   "name": "hai-cli",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Distribute Claude Code skills + agents from a private GitHub repo into any project's .claude/ directory.",
   "type": "module",
   "bin": {
