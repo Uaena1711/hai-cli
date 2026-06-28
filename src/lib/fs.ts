@@ -24,6 +24,31 @@ export async function countEntries(dir: string): Promise<number> {
 }
 
 /**
+ * Ensure `.gitignore` in `cwd` contains each pattern (one per line). Appends only the
+ * missing ones under a `# hai-cli` marker; idempotent. Returns the patterns it added.
+ * Never reorders or rewrites existing entries.
+ */
+export async function ensureGitignore(cwd: string, patterns: string[]): Promise<string[]> {
+  const giPath = join(cwd, ".gitignore");
+  let content = "";
+  try {
+    content = await fs.readFile(giPath, "utf8");
+  } catch {
+    content = "";
+  }
+  const existing = new Set(content.split("\n").map((l) => l.trim()));
+  const missing = patterns.filter((p) => !existing.has(p.trim()));
+  if (missing.length === 0) return [];
+
+  let addition = "";
+  if (content.length > 0 && !content.endsWith("\n")) addition += "\n";
+  if (!content.includes("# hai-cli")) addition += "\n# hai-cli — generated working files\n";
+  addition += missing.join("\n") + "\n";
+  await fs.writeFile(giPath, content + addition, "utf8");
+  return missing;
+}
+
+/**
  * After removing a file, delete any now-empty parent directories, walking up until
  * a non-empty dir or `stopAt` (exclusive). Keeps the tree tidy after upstream deletes.
  */

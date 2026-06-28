@@ -117,6 +117,12 @@ echo "[S13] logout with nothing saved is a clean no-op"
 out=$(HOME=$(mktest) hai logout 2>&1)
 echo "$out" | grep -q "No saved token" && pass "logout no-op msg" || fail "no logout msg"
 
+echo "[S14] init adds plans/ to .gitignore (idempotent)"
+D14=$(mktest); cd "$D14"; hai init >/dev/null
+grep -q '^plans/$' .gitignore && pass "plans/ gitignored" || fail "plans/ not gitignored"
+printf 'plans/\n' > "$D14/.gitignore"; hai init >/dev/null 2>&1
+[ "$(grep -c '^plans/$' "$D14/.gitignore")" = "1" ] && pass "no duplicate plans/" || fail "duplicate plans/"
+
 echo ""
 # Match the CLI's mkdtemp prefix only (hai-XXXXXX), not our haie2e-* scratch dirs.
 LEFTOVER=$(ls "${TMPDIR:-/tmp}" 2>/dev/null | grep -E '^hai-[A-Za-z0-9]{6}$' || true)

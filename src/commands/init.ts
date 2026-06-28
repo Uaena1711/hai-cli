@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { COPY_DIRS } from "../lib/constants.js";
 import { shallowClone, getHeadCommit } from "../lib/git.js";
 import { resolveGitAuth } from "../lib/auth.js";
-import { ensureClaudeDir, copyDir, countEntries } from "../lib/fs.js";
+import { ensureClaudeDir, copyDir, countEntries, ensureGitignore } from "../lib/fs.js";
 import { buildManifest, writeManifest } from "../lib/manifest.js";
 import { AuthError, AUTH_HELP } from "../lib/errors.js";
 
@@ -33,10 +33,13 @@ export async function initCommand(): Promise<void> {
     const manifest = await buildManifest(claudeDir, sourceCommit);
     await writeManifest(join(claudeDir, MANIFEST_FILE), manifest);
 
+    const ignored = await ensureGitignore(cwd, ["plans/"]);
+
     const summary = COPY_DIRS.map((d) => `${counts[d]} ${d}`).join(", ");
     console.log(
       `✓ Installed ${summary} into ${claudeDir} (commit ${sourceCommit.slice(0, 7)})`,
     );
+    if (ignored.length) console.log(`✓ .gitignore: added ${ignored.join(", ")}`);
   } catch (err) {
     if (err instanceof AuthError) {
       console.error(AUTH_HELP);

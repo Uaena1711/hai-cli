@@ -5,7 +5,7 @@ import fs from "fs-extra";
 import { COPY_DIRS } from "../lib/constants.js";
 import { shallowClone, getHeadCommit } from "../lib/git.js";
 import { resolveGitAuth } from "../lib/auth.js";
-import { removeEmptyParents } from "../lib/fs.js";
+import { removeEmptyParents, ensureGitignore } from "../lib/fs.js";
 import {
   buildManifest,
   readManifest,
@@ -144,7 +144,10 @@ export async function updateCommand(opts: { force?: boolean } = {}): Promise<voi
     const newManifest = await buildManifest(claudeDir, newCommit);
     await writeManifest(manifestPath, newManifest);
 
+    const ignored = await ensureGitignore(cwd, ["plans/"]);
+
     const parts = [`Updated ${copied} files`];
+    if (ignored.length) parts.push(`gitignored ${ignored.join(", ")}`);
     if (deleted > 0) parts.push(`removed ${deleted}`);
     if (skipSet.size > 0) parts.push(`kept ${skipSet.size} local`);
     console.log(`✓ ${parts.join(", ")}. Source commit: ${newCommit.slice(0, 7)}`);
