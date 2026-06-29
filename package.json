@@ -1,10 +1,13 @@
 {
-  "name": "hai-cli",
+  "name": "@sam1711/hai-cli",
   "version": "0.1.0",
   "description": "Distribute Claude Code skills + agents from a private GitHub repo into any project's .claude/ directory.",
   "type": "module",
   "bin": {
     "hai": "dist/cli.js"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "files": [
     "dist"

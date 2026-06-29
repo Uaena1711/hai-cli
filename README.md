@@ -5,7 +5,7 @@ CLI that distributes Claude Code skills + agents from a private GitHub repo (`Ua
 ## Install
 
 ```bash
-npm i -g hai-cli
+npm i -g @sam1711/hai-cli
 ```
 
 ## Usage
