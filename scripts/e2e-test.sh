@@ -123,6 +123,14 @@ grep -q '^plans/$' .gitignore && pass "plans/ gitignored" || fail "plans/ not gi
 printf 'plans/\n' > "$D14/.gitignore"; hai init >/dev/null 2>&1
 [ "$(grep -c '^plans/$' "$D14/.gitignore")" = "1" ] && pass "no duplicate plans/" || fail "duplicate plans/"
 
+echo "[S15] local skills survive update (not adopted into manifest)"
+D15=$(mktest); cd "$D15"; hai init >/dev/null
+mkdir -p .claude/skills/mylocal
+printf -- '---\nname: mylocal\ndescription: x\n---\n# local\n' > .claude/skills/mylocal/SKILL.md
+grep -q mylocal .claude/.hai-manifest.json && fail "local skill adopted into manifest" || pass "local skill not in manifest"
+hai update --force >/dev/null 2>&1
+[ -f "$D15/.claude/skills/mylocal/SKILL.md" ] && pass "local skill survived update" || fail "local skill deleted by update"
+
 echo ""
 # Match the CLI's mkdtemp prefix only (hai-XXXXXX), not our haie2e-* scratch dirs.
 LEFTOVER=$(ls "${TMPDIR:-/tmp}" 2>/dev/null | grep -E '^hai-[A-Za-z0-9]{6}$' || true)

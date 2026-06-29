@@ -141,7 +141,9 @@ export async function updateCommand(opts: { force?: boolean } = {}): Promise<voi
       deleted++;
     }
 
-    const newManifest = await buildManifest(claudeDir, newCommit);
+    // Manifest tracks ONLY source files — local skills the user added stay invisible to
+    // hai (never adopted, never deleted on a future update).
+    const newManifest = await buildManifest(claudeDir, newCommit, new Set(sourceFiles.keys()));
     await writeManifest(manifestPath, newManifest);
 
     const ignored = await ensureGitignore(cwd, ["plans/"]);

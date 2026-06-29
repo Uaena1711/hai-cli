@@ -39,15 +39,24 @@ export async function walkFiles(
   return out;
 }
 
+/**
+ * Build a manifest of the files hai owns. Pass `onlyRel` (the set of paths that came
+ * from the source repo) so the manifest records ONLY hai-installed files — never local
+ * skills the user added under .claude/. Without it, a later `update` would adopt those
+ * local files and then delete them as "not in source". Omit `onlyRel` only for legacy
+ * full-tree behavior.
+ */
 export async function buildManifest(
   claudeDir: string,
   sourceCommit: string,
+  onlyRel?: Set<string>,
 ): Promise<Manifest> {
   const files: Record<string, string> = {};
   for (const sub of COPY_DIRS) {
     const root = join(claudeDir, sub);
     if (!(await fs.pathExists(root))) continue;
     for (const { abs, rel } of await walkFiles(root, sub)) {
+      if (onlyRel && !onlyRel.has(rel)) continue;
       files[rel] = await sha256File(abs);
     }
   }

@@ -5,7 +5,8 @@ import { COPY_DIRS } from "../lib/constants.js";
 import { shallowClone, getHeadCommit } from "../lib/git.js";
 import { resolveGitAuth } from "../lib/auth.js";
 import { ensureClaudeDir, copyDir, countEntries, ensureGitignore } from "../lib/fs.js";
-import { buildManifest, writeManifest } from "../lib/manifest.js";
+import { buildManifest, writeManifest, walkFiles } from "../lib/manifest.js";
+import fs from "fs-extra";
 import { AuthError, AUTH_HELP } from "../lib/errors.js";
 
 const MANIFEST_FILE = ".hai-manifest.json";
@@ -23,14 +24,20 @@ export async function initCommand(): Promise<void> {
     const sourceCommit = await getHeadCommit(repoDir);
 
     const counts: Record<string, number> = {};
+    const sourceRel = new Set<string>();
     for (const sub of COPY_DIRS) {
       const src = join(repoDir, sub);
       const dest = join(claudeDir, sub);
       await copyDir(src, dest);
       counts[sub] = await countEntries(dest);
+      if (await fs.pathExists(src)) {
+        for (const { rel } of await walkFiles(src, sub)) sourceRel.add(rel);
+      }
     }
 
-    const manifest = await buildManifest(claudeDir, sourceCommit);
+    // Track ONLY the files we just installed from source — never any local skills the
+    // user already had under .claude/ (else a later `update` would delete them).
+    const manifest = await buildManifest(claudeDir, sourceCommit, sourceRel);
     await writeManifest(join(claudeDir, MANIFEST_FILE), manifest);
 
     const ignored = await ensureGitignore(cwd, ["plans/"]);
