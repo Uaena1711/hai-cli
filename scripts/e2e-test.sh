@@ -131,6 +131,83 @@ grep -q mylocal .claude/.hai-manifest.json && fail "local skill adopted into man
 hai update --force >/dev/null 2>&1
 [ -f "$D15/.claude/skills/mylocal/SKILL.md" ] && pass "local skill survived update" || fail "local skill deleted by update"
 
+echo "[S16] symlinked .claude/skills: init refuses, never writes through the link"
+D16=$(mktest); cd "$D16"; mkdir -p .claude .agents/skills
+(cd .claude && ln -s ../.agents/skills skills)
+printf 'LOCAL\n' > .agents/skills/local.md
+out=$(hai init </dev/null 2>&1; echo "EXIT:$?")
+echo "$out" | grep -q "EXIT:1" && pass "exit 1" || fail "wrong exit"
+echo "$out" | grep -q "Cloning skills" && fail "cloned before checking" || pass "refused before cloning"
+echo "$out" | grep -q ".claude/skills is a symlink to ../.agents/skills" && pass "names path + shape" \
+  || fail "no actionable path/shape in message"
+echo "$out" | grep -q "rm .claude/skills" && pass "suggests a fix" || fail "no suggested fix"
+[ -L "$D16/.claude/skills" ] && pass "symlink intact" || fail "symlink destroyed"
+[ "$(ls -A "$D16/.agents/skills")" = "local.md" ] && pass "link target untouched" \
+  || fail "wrote through the symlink into .agents/skills"
+
+echo "[S17] dangling .claude/skills symlink: refuses, does not create the target"
+D17=$(mktest); cd "$D17"; mkdir -p .claude
+(cd .claude && ln -s ../nowhere/skills skills)
+out=$(hai init </dev/null 2>&1; echo "EXIT:$?")
+echo "$out" | grep -q "broken symlink" && pass "reports broken link" || fail "no broken-link message"
+echo "$out" | grep -q "EXIT:1" && pass "exit 1" || fail "wrong exit"
+[ -d "$D17/nowhere" ] && fail "created the dangling target" || pass "dangling target not created"
+
+echo "[S18] .claude is a file: refuses with a clear message, file untouched"
+D18=$(mktest); cd "$D18"; printf 'not a dir\n' > .claude
+out=$(hai init </dev/null 2>&1; echo "EXIT:$?")
+echo "$out" | grep -q ".claude is a file, not a directory" && pass "clear message" || fail "no clear message"
+echo "$out" | grep -qi "EEXIST" && fail "raw fs error leaked" || pass "no raw fs error"
+echo "$out" | grep -q "EXIT:1" && pass "exit 1" || fail "wrong exit"
+[ "$(cat "$D18/.claude")" = "not a dir" ] && pass "file untouched" || fail "file clobbered"
+
+echo "[S19] .claude/skills is a regular file: refuses"
+D19=$(mktest); cd "$D19"; mkdir -p .claude; printf 'x\n' > .claude/skills
+out=$(hai init </dev/null 2>&1; echo "EXIT:$?")
+echo "$out" | grep -q ".claude/skills is a file, not a directory" && pass "clear message" || fail "no clear message"
+echo "$out" | grep -q "EXIT:1" && pass "exit 1" || fail "wrong exit"
+
+echo "[S20] one blocked dir blocks the whole install (no half-installed .claude)"
+D20=$(mktest); cd "$D20"; mkdir -p .claude/skills other
+(cd .claude && ln -s ../other agents)
+hai init </dev/null >/dev/null 2>&1
+[ -z "$(ls -A "$D20/.claude/skills")" ] && pass "skills/ left empty" || fail "installed skills despite blocker"
+[ -z "$(ls -A "$D20/other")" ] && pass "link target left empty" || fail "wrote into link target"
+[ ! -f "$D20/.claude/.hai-manifest.json" ] && pass "no manifest written" || fail "manifest written on refusal"
+
+echo "[S21] symlink introduced after init: update refuses too"
+D21=$(mktest); cd "$D21"; hai init >/dev/null
+mv .claude/skills .agents-skills
+ln -s ../.agents-skills .claude/skills
+tamper
+out=$(hai update </dev/null 2>&1; echo "EXIT:$?")
+echo "$out" | grep -q "is a symlink" && pass "update refuses symlinked target" || fail "update did not refuse"
+echo "$out" | grep -q "Cloning skills" && fail "cloned before checking" || pass "refused before cloning"
+echo "$out" | grep -q "EXIT:1" && pass "exit 1" || fail "wrong exit"
+[ -L "$D21/.claude/skills" ] && pass "symlink intact" || fail "symlink destroyed"
+
+echo "[S22] local file colliding with an incoming name is never silently overwritten"
+D22=$(mktest); cd "$D22"; mkdir -p .claude/agents
+printf 'MINE\n' > .claude/agents/journal-writer.md
+out=$(hai init </dev/null 2>&1; echo "EXIT:$?")   # no answer -> default abort
+echo "$out" | grep -q "would be overwritten" && pass "collision reported" || fail "collision not reported"
+[ "$(cat "$D22/.claude/agents/journal-writer.md")" = "MINE" ] && pass "kept on abort" || fail "clobbered on abort"
+[ ! -f "$D22/.claude/.hai-manifest.json" ] && pass "abort installed nothing" || fail "abort still installed"
+printf 's\n' | hai init >/dev/null 2>&1
+[ "$(cat "$D22/.claude/agents/journal-writer.md")" = "MINE" ] && pass "kept on 's'" || fail "clobbered on 's'"
+[ -f "$D22/.claude/skills/git/SKILL.md" ] && pass "rest installed" || fail "rest not installed"
+grep -q "agents/journal-writer.md" .claude/.hai-manifest.json \
+  && fail "kept local file adopted into manifest" || pass "kept local file not in manifest"
+printf 'o\n' | hai init >/dev/null 2>&1
+[ "$(cat "$D22/.claude/agents/journal-writer.md")" = "MINE" ] && fail "'o' did not overwrite" || pass "'o' overwrites"
+
+echo "[S23] init --force overwrites without prompting"
+D23=$(mktest); cd "$D23"; hai init >/dev/null
+printf 'EDITED\n' >> .claude/agents/journal-writer.md
+out=$(hai init --force </dev/null 2>&1)
+echo "$out" | grep -q "Choose" && fail "prompted despite --force" || pass "no prompt with --force"
+grep -q EDITED .claude/agents/journal-writer.md && fail "--force did not overwrite" || pass "--force overwrote"
+
 echo ""
 # Match the CLI's mkdtemp prefix only (hai-XXXXXX), not our haie2e-* scratch dirs.
 LEFTOVER=$(ls "${TMPDIR:-/tmp}" 2>/dev/null | grep -E '^hai-[A-Za-z0-9]{6}$' || true)

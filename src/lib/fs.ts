@@ -12,10 +12,6 @@ export async function ensureClaudeDir(cwd: string): Promise<string> {
   return claudeDir;
 }
 
-export async function copyDir(src: string, dest: string): Promise<void> {
-  await fs.copy(src, dest, { overwrite: true, errorOnExist: false });
-}
-
 export async function countEntries(dir: string): Promise<number> {
   const exists = await fs.pathExists(dir);
   if (!exists) return 0;

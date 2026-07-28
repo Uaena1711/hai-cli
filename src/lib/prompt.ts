@@ -11,7 +11,16 @@ export async function confirmChoice(
   const rl = createInterface({ input: stdin, output: stdout });
   try {
     const labels = choices.map((c) => `${c.key}=${c.label}`).join(" / ");
-    const ans = await rl.question(`${question}\n  [${labels}] (default ${defaultKey}): `);
+    const asked = rl.question(`${question}\n  [${labels}] (default ${defaultKey}): `);
+    // On stdin that ends without an answer (CI, `< /dev/null`) readline closes and
+    // question() never settles — the process would hang. Race the close so a
+    // non-interactive run falls through to the (safe) default instead.
+    const closed = new Promise<null>((resolve) => rl.once("close", () => resolve(null)));
+    const ans = await Promise.race([asked, closed]);
+    if (ans === null) {
+      stdout.write(`${defaultKey}  (no input — using default)\n`);
+      return defaultKey;
+    }
     const norm = ans.trim().toLowerCase();
     if (!norm) return defaultKey;
     const match = choices.find((c) => c.key === norm[0]);

@@ -6,6 +6,7 @@ import { COPY_DIRS } from "../lib/constants.js";
 import { shallowClone, getHeadCommit } from "../lib/git.js";
 import { resolveGitAuth } from "../lib/auth.js";
 import { removeEmptyParents, ensureGitignore } from "../lib/fs.js";
+import { findInstallBlockers, formatBlockers } from "../lib/preflight.js";
 import {
   buildManifest,
   readManifest,
@@ -14,6 +15,7 @@ import {
   walkFiles,
   type Manifest,
 } from "../lib/manifest.js";
+import { findCollisions } from "../lib/collisions.js";
 import { confirmChoice } from "../lib/prompt.js";
 import { AuthError, AUTH_HELP } from "../lib/errors.js";
 
@@ -23,6 +25,17 @@ export async function updateCommand(opts: { force?: boolean } = {}): Promise<voi
   const cwd = process.cwd();
   const claudeDir = join(cwd, ".claude");
   const manifestPath = join(claudeDir, MANIFEST_FILE);
+
+  // An install path can change shape after init — e.g. skills/ replaced by a symlink
+  // into a directory the project tracks itself. The per-file copy below would happily
+  // follow such a link and write through it, silently installing into a place hai does
+  // not own, so check before cloning and refuse instead.
+  const blockers = await findInstallBlockers(cwd);
+  if (blockers.length > 0) {
+    console.error(formatBlockers(blockers, "hai update"));
+    process.exitCode = 1;
+    return;
+  }
 
   let manifest: Manifest;
   try {
@@ -92,13 +105,27 @@ export async function updateCommand(opts: { force?: boolean } = {}): Promise<voi
       }
     }
 
-    // Prompt only when a local edit is at stake (overwrite or upstream-delete).
-    const atRisk = [...modified, ...removedModified];
+    // A local file of the user's can also sit at a path the source now ships (they
+    // wrote it, or upstream later added a skill of the same name). The manifest does
+    // not track it — by design — so the loop above cannot see it, and the copy below
+    // would overwrite it without a word. Put it at risk too.
+    const localCollisions = new Set(
+      (await findCollisions(claudeDir, sourceFiles.keys(), manifest.files))
+        .filter((c) => c.kind === "local")
+        .map((c) => c.rel),
+    );
+
+    // Prompt only when local content is at stake (overwrite or upstream-delete).
+    const atRisk = [...modified, ...removedModified, ...localCollisions];
     let skipSet = new Set<string>();
     if (atRisk.length > 0 && !opts.force) {
-      console.log(`\n${atRisk.length} locally modified file(s):`);
+      console.log(`\n${atRisk.length} file(s) with local content at risk:`);
       for (const m of atRisk.slice(0, 20)) {
-        const tag = sourceFiles.has(m) ? "changed upstream" : "removed upstream";
+        const tag = !sourceFiles.has(m)
+          ? "removed upstream"
+          : localCollisions.has(m)
+            ? "not from hai"
+            : "changed upstream";
         console.log(`  ${m}  (${tag})`);
       }
       if (atRisk.length > 20) console.log(`  ... and ${atRisk.length - 20} more`);
@@ -142,8 +169,12 @@ export async function updateCommand(opts: { force?: boolean } = {}): Promise<voi
     }
 
     // Manifest tracks ONLY source files — local skills the user added stay invisible to
-    // hai (never adopted, never deleted on a future update).
-    const newManifest = await buildManifest(claudeDir, newCommit, new Set(sourceFiles.keys()));
+    // hai (never adopted, never deleted on a future update). A local file we were told
+    // to keep is still theirs, so it stays out of the manifest as well.
+    const installed = new Set(
+      [...sourceFiles.keys()].filter((rel) => !(skipSet.has(rel) && localCollisions.has(rel))),
+    );
+    const newManifest = await buildManifest(claudeDir, newCommit, installed);
     await writeManifest(manifestPath, newManifest);
 
     const ignored = await ensureGitignore(cwd, ["plans/"]);

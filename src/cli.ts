@@ -21,6 +21,7 @@ program
 program
   .command("init")
   .description("Clone hai-skills into ./.claude (skills + agents)")
+  .option("-f, --force", "overwrite existing files without prompting")
   .action(initCommand);
 
 program
